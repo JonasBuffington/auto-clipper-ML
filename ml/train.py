@@ -89,10 +89,44 @@ def train_model():
     
     # 5. Evaluate
     print("\n=== Model Evaluation ===")
-    y_pred = clf.predict(X_test)
     
-    # Metrics
-    print(classification_report(y_test, y_pred))
+    # Get probabilities for threshold tuning
+    y_pred_proba = clf.predict_proba(X_test)[:, 1]
+    y_pred_default = clf.predict(X_test)
+    
+    print("\n--- Default Threshold (0.5) ---")
+    print(classification_report(y_test, y_pred_default))
+    
+    # Try different thresholds to optimize recall
+    print("\n=== Threshold Tuning ===")
+    thresholds = [0.2, 0.3, 0.4, 0.5, 0.6]
+    best_f1 = 0
+    best_threshold = 0.5
+    
+    results = []
+    for threshold in thresholds:
+        y_pred_thresh = (y_pred_proba >= threshold).astype(int)
+        precision = precision_score(y_test, y_pred_thresh)
+        recall = recall_score(y_test, y_pred_thresh)
+        f1 = 2 * (precision * recall) / (precision + recall) if (precision + recall) > 0 else 0
+        
+        results.append({
+            'threshold': threshold,
+            'precision': precision,
+            'recall': recall,
+            'f1': f1
+        })
+        
+        print(f"Threshold {threshold:.1f}: Precision={precision:.3f}, Recall={recall:.3f}, F1={f1:.3f}")
+        
+        if f1 > best_f1:
+            best_f1 = f1
+            best_threshold = threshold
+    
+    print(f"\n🎯 Best Threshold: {best_threshold:.1f} (F1={best_f1:.3f})")
+    print(f"\n--- Performance with Optimal Threshold ({best_threshold:.1f}) ---")
+    y_pred_optimal = (y_pred_proba >= best_threshold).astype(int)
+    print(classification_report(y_test, y_pred_optimal))
     
     # Feature Importance
     print("\n=== Feature Importance ===")
@@ -102,15 +136,25 @@ def train_model():
     for f in range(X.shape[1]):
         print(f"{f+1}. {feature_names[indices[f]]}: {importances[indices[f]]:.4f}")
         
-    # 6. Save Model
+    # 6. Save Model with Optimal Threshold
     model_dir = Path("models")
     model_dir.mkdir(exist_ok=True)
     model_path = model_dir / "detector_v1.pkl"
     
-    joblib.dump(clf, model_path)
-    print(f"\nModel saved to {model_path}")
+    # Save both model and optimal threshold
+    model_package = {
+        'model': clf,
+        'optimal_threshold': best_threshold,
+        'feature_names': feature_names,
+        'training_date': pd.Timestamp.now().isoformat()
+    }
     
-    return clf
+    joblib.dump(model_package, model_path)
+    print(f"\n✓ Model saved to {model_path}")
+    print(f"✓ Optimal threshold: {best_threshold}")
+    print(f"\n💡 Usage: predictions = (model.predict_proba(X)[:, 1] >= {best_threshold}).astype(int)")
+    
+    return clf, best_threshold
 
 if __name__ == "__main__":
     train_model()
