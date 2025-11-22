@@ -115,8 +115,8 @@ def predict_vod(vod_id: str, model_path: str, threshold: float = None, top_n: in
         # Extract features
         feats = extractor.extract_features(window_chat)
         
-        # Create feature vector in correct order
-        X = np.array([[feats[name] for name in feature_names]])
+        # Create feature vector with proper column names (avoids sklearn warnings)
+        X = pd.DataFrame([[feats[name] for name in feature_names]], columns=feature_names)
         
         # Predict
         proba = clf.predict_proba(X)[0, 1]
