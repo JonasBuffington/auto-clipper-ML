@@ -19,6 +19,45 @@ from utils.twitch_downloader import TwitchDownloader
 from ml.features import FeatureExtractor
 
 
+def deduplicate_predictions(predictions_df: pd.DataFrame, window_minutes: int = 3) -> pd.DataFrame:
+    """
+    Remove clustered predictions using non-maximum suppression.
+    Keeps only the highest-scoring prediction within each time window.
+    
+    Args:
+        predictions_df: DataFrame with 'timestamp_seconds' and 'score' columns
+        window_minutes: Minimum minutes between kept predictions
+    
+    Returns:
+        Deduplicated DataFrame sorted by timestamp
+    """
+    if len(predictions_df) == 0:
+        return predictions_df
+    
+    # Sort by score (descending)
+    sorted_df = predictions_df.sort_values('score', ascending=False).reset_index(drop=True)
+    
+    kept_indices = []
+    kept_timestamps = []
+    
+    for idx, row in sorted_df.iterrows():
+        timestamp = row['timestamp_seconds']
+        
+        # Check if too close to any already-kept prediction
+        too_close = any(
+            abs(timestamp - kept_ts) < window_minutes * 60
+            for kept_ts in kept_timestamps
+        )
+        
+        if not too_close:
+            kept_indices.append(idx)
+            kept_timestamps.append(timestamp)
+    
+    # Return kept predictions, sorted by timestamp (not score)
+    result = sorted_df.iloc[kept_indices].sort_values('timestamp_seconds').reset_index(drop=True)
+    return result
+
+
 def format_timestamp(seconds: int) -> str:
     """Convert seconds to HH:MM:SS or MM:SS format."""
     hours = seconds // 3600
@@ -132,15 +171,9 @@ def predict_vod(vod_id: str, model_path: str, threshold: float = None, top_n: in
                 'caps_ratio': feats['caps_ratio']
             })
     
-    # 5. Sort by score and get top N
-    predictions_df = pd.DataFrame(predictions)
-    
-    if len(predictions_df) == 0:
-        print(f"\n❌ No predictions above threshold {threshold:.2f}")
-        print(f"   Try lowering the threshold with --threshold 0.1")
-        return
-    
-    predictions_df = predictions_df.sort_values('score', ascending=False).head(top_n)
+    # 5. Deduplicate predictions (suppress clusters within 3 minutes)
+    print(f"\n🔍 Deduplicating predictions (3-minute window)...")
+    predictions_df = deduplicate_predictions(predictions_df, window_minutes=3)
     
     # 6. Output Results
     print(f"\n🎯 Top {len(predictions_df)} Predicted Clip Moments:")
