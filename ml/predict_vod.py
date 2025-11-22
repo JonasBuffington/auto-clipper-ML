@@ -10,6 +10,7 @@ import pandas as pd
 import numpy as np
 from pathlib import Path
 from datetime import datetime, timedelta
+from tqdm import tqdm
 
 # Add project root to path
 sys.path.append(str(Path(__file__).parent.parent))
@@ -136,7 +137,9 @@ def predict_vod(vod_id: str, model_path: str, threshold: float = None, top_n: in
     predictions = []
     current_offset = 0
     
-    from tqdm import tqdm
+    predictions = []
+    current_offset = 0
+    
     total_windows = int((max_offset - window_size) / step_size) + 1
     
     for current_offset in tqdm(range(0, int(max_offset - window_size) + 1, step_size), 
