@@ -113,8 +113,13 @@ class VodMiner:
                 print("Converting to CSV...")
                 self.downloader.convert_json_to_csv(json_file, chat_file)
                 
-                # Clean up JSON to save space (optional)
-                # json_file.unlink()
+                # Clean up JSON to save space (unless --keep-json flag)
+                # Each JSON is ~140-350MB, CSV is only ~5-10MB
+                if not getattr(self, 'keep_json', False):
+                    print(f"Removing JSON file to save space ({json_file.stat().st_size / 1024 / 1024:.1f} MB)")
+                    json_file.unlink()
+                else:
+                    print(f"Keeping JSON file (--keep-json flag set)")
                 
             except Exception as e:
                 print(f"Failed to download chat: {e}")
@@ -230,10 +235,13 @@ def main():
     parser = argparse.ArgumentParser(description="Mine VODs for training data")
     parser.add_argument("channel", help="Twitch channel name")
     parser.add_argument("--limit", type=int, default=1, help="Number of VODs to mine")
+    parser.add_argument("--keep-json", action="store_true", 
+                       help="Keep JSON files after conversion (uses ~140MB per VOD)")
     
     args = parser.parse_args()
     
     miner = VodMiner()
+    miner.keep_json = args.keep_json  # Pass flag to miner
     miner.mine_channel(args.channel, args.limit)
 
 if __name__ == "__main__":
