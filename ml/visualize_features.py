@@ -97,7 +97,7 @@ def plot_feature_boxplots(df: pd.DataFrame, out_dir: Path):
     for idx, feat in enumerate(features):
         ax = axes[idx]
         data_to_plot = [df[df['is_clip'] == 0][feat], df[df['is_clip'] == 1][feat]]
-        bp = ax.boxplot(data_to_plot, labels=['Non-Clip', 'Clip'], patch_artist=True)
+        bp = ax.boxplot(data_to_plot, tick_labels=['Non-Clip', 'Clip'], patch_artist=True)
         bp['boxes'][0].set_facecolor('tab:blue')
         bp['boxes'][1].set_facecolor('tab:red')
         ax.set_title(feat, fontsize=10)

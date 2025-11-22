@@ -88,5 +88,5 @@
 ## Metadata Columns
 The following columns are treated as metadata (not features):
 - `vod_id`: 2 unique values
-- `is_clip`: 2 unique values
 - `window_start`: 1760 unique values
+- `is_clip`: 2 unique values
