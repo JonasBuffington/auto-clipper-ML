@@ -1,0 +1,208 @@
+"""
+VOD Prediction Tool
+Applies trained model to a VOD and outputs predicted clip moments for manual validation.
+"""
+
+import sys
+import argparse
+import joblib
+import pandas as pd
+import numpy as np
+from pathlib import Path
+from datetime import datetime, timedelta
+
+# Add project root to path
+sys.path.append(str(Path(__file__).parent.parent))
+
+from utils.twitch_client import TwitchClient
+from utils.twitch_downloader import TwitchDownloader
+from ml.features import FeatureExtractor
+
+
+def format_timestamp(seconds: int) -> str:
+    """Convert seconds to HH:MM:SS or MM:SS format."""
+    hours = seconds // 3600
+    minutes = (seconds % 3600) // 60
+    secs = seconds % 60
+    
+    if hours > 0:
+        return f"{hours}h{minutes}m{secs}s"
+    else:
+        return f"{minutes}m{secs}s"
+
+
+def predict_vod(vod_id: str, model_path: str, threshold: float = None, top_n: int = 20):
+    """
+    Apply model to a VOD and output top predictions.
+    
+    Args:
+        vod_id: Twitch VOD ID
+        model_path: Path to trained model
+        threshold: Optional custom threshold (uses model's optimal if None)
+        top_n: Number of top predictions to show
+    """
+    print(f"\n🎬 Predicting clip moments for VOD {vod_id}")
+    
+    # 1. Load Model
+    print(f"\n📦 Loading model from {model_path}...")
+    model_pkg = joblib.load(model_path)
+    clf = model_pkg['model']
+    optimal_threshold = model_pkg.get('optimal_threshold', 0.5)
+    feature_names = model_pkg['feature_names']
+    
+    if threshold is None:
+        threshold = optimal_threshold
+    
+    print(f"   Using threshold: {threshold:.2f}")
+    
+    # 2. Check if we already have chat data
+    data_dir = Path("training_data")
+    chat_file = data_dir / f"chat_{vod_id}.csv"
+    
+    if not chat_file.exists():
+        print(f"\n⬇️  Chat data not found. Downloading...")
+        downloader = TwitchDownloader("tools/TwitchDownloaderCLI.exe")
+        if not downloader.verify_install():
+            print("❌ TwitchDownloaderCLI not found in tools/")
+            return
+        
+        json_file = data_dir / f"chat_{vod_id}.json"
+        try:
+            downloader.download_chat(vod_id, json_file)
+            downloader.convert_json_to_csv(json_file, chat_file)
+            # Cleanup JSON
+            json_file.unlink()
+        except Exception as e:
+            print(f"❌ Failed to download chat: {e}")
+            return
+    else:
+        print(f"✓ Using existing chat data: {chat_file}")
+    
+    # 3. Load Chat Data
+    print(f"\n📊 Loading chat data...")
+    df_chat = pd.read_csv(chat_file)
+    df_chat = df_chat.sort_values('offset_seconds')
+    
+    max_offset = df_chat['offset_seconds'].max()
+    print(f"   VOD duration: {format_timestamp(int(max_offset))}")
+    print(f"   Total messages: {len(df_chat):,}")
+    
+    # 4. Extract Features for 30-second windows
+    print(f"\n🔬 Extracting features (30s windows, 10s step)...")
+    extractor = FeatureExtractor()
+    
+    window_size = 30
+    step_size = 10
+    
+    predictions = []
+    current_offset = 0
+    
+    from tqdm import tqdm
+    total_windows = int((max_offset - window_size) / step_size) + 1
+    
+    for current_offset in tqdm(range(0, int(max_offset - window_size) + 1, step_size), 
+                                desc="Processing windows"):
+        window_end = current_offset + window_size
+        
+        # Get messages in window
+        mask = (df_chat['offset_seconds'] >= current_offset) & (df_chat['offset_seconds'] < window_end)
+        window_chat = df_chat[mask]
+        
+        # Skip empty windows
+        if len(window_chat) < 5:
+            continue
+        
+        # Extract features
+        feats = extractor.extract_features(window_chat)
+        
+        # Create feature vector in correct order
+        X = np.array([[feats[name] for name in feature_names]])
+        
+        # Predict
+        proba = clf.predict_proba(X)[0, 1]
+        
+        if proba >= threshold:
+            predictions.append({
+                'timestamp_seconds': current_offset,
+                'timestamp': format_timestamp(current_offset),
+                'score': proba,
+                'msg_count': feats['msg_count'],
+                'msgs_per_sec': feats['msgs_per_sec'],
+                'emote_ratio': feats['emote_ratio'],
+                'caps_ratio': feats['caps_ratio']
+            })
+    
+    # 5. Sort by score and get top N
+    predictions_df = pd.DataFrame(predictions)
+    
+    if len(predictions_df) == 0:
+        print(f"\n❌ No predictions above threshold {threshold:.2f}")
+        print(f"   Try lowering the threshold with --threshold 0.1")
+        return
+    
+    predictions_df = predictions_df.sort_values('score', ascending=False).head(top_n)
+    
+    # 6. Output Results
+    print(f"\n🎯 Top {len(predictions_df)} Predicted Clip Moments:")
+    print("=" * 80)
+    
+    for idx, row in predictions_df.iterrows():
+        url = f"https://www.twitch.tv/videos/{vod_id}?t={row['timestamp']}"
+        print(f"\n{idx+1}. {row['timestamp']} (Score: {row['score']:.3f})")
+        print(f"   📊 {row['msg_count']:.0f} msgs ({row['msgs_per_sec']:.1f}/s) | "
+              f"Emotes: {row['emote_ratio']:.1%} | CAPS: {row['caps_ratio']:.1%}")
+        print(f"   🔗 {url}")
+    
+    # 7. Save to CSV
+    output_dir = Path("predictions")
+    output_dir.mkdir(exist_ok=True)
+    output_file = output_dir / f"predictions_{vod_id}.csv"
+    
+    # Add URLs to CSV
+    predictions_df['twitch_url'] = predictions_df['timestamp'].apply(
+        lambda t: f"https://www.twitch.tv/videos/{vod_id}?t={t}"
+    )
+    
+    predictions_df.to_csv(output_file, index=False)
+    print(f"\n💾 Saved predictions to: {output_file}")
+    print(f"   Total predictions: {len(predictions_df)}")
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        description="Apply trained model to a VOD and output predicted clip moments",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog="""
+Examples:
+  # Predict on a specific VOD
+  python ml/predict_vod.py 2624604114
+  
+  # Get top 30 predictions
+  python ml/predict_vod.py 2624604114 --top 30
+  
+  # Use custom threshold
+  python ml/predict_vod.py 2624604114 --threshold 0.15 --top 50
+        """
+    )
+    
+    parser.add_argument("vod_id", help="Twitch VOD ID")
+    parser.add_argument("--model", default="models/detector_v1.pkl", 
+                       help="Path to trained model (default: models/detector_v1.pkl)")
+    parser.add_argument("--threshold", type=float, default=None,
+                       help="Prediction threshold (default: use model's optimal)")
+    parser.add_argument("--top", type=int, default=20,
+                       help="Number of top predictions to show (default: 20)")
+    
+    args = parser.parse_args()
+    
+    # Validate model exists
+    if not Path(args.model).exists():
+        print(f"❌ Model not found: {args.model}")
+        print(f"   Train a model first with: python ml/train.py")
+        return
+    
+    predict_vod(args.vod_id, args.model, args.threshold, args.top)
+
+
+if __name__ == "__main__":
+    main()
