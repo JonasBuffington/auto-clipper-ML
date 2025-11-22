@@ -171,9 +171,21 @@ def predict_vod(vod_id: str, model_path: str, threshold: float = None, top_n: in
                 'caps_ratio': feats['caps_ratio']
             })
     
-    # 5. Deduplicate predictions (suppress clusters within 3 minutes)
+    # 5. Convert to DataFrame and deduplicate
+    predictions_df = pd.DataFrame(predictions)
+    
+    if len(predictions_df) == 0:
+        print(f"\n❌ No predictions above threshold {threshold:.2f}")
+        print(f"   Try lowering the threshold with --threshold 0.1")
+        return
+    
     print(f"\n🔍 Deduplicating predictions (3-minute window)...")
+    print(f"   Found {len(predictions_df)} predictions before deduplication")
     predictions_df = deduplicate_predictions(predictions_df, window_minutes=3)
+    print(f"   Kept {len(predictions_df)} after deduplication")
+    
+    # Get top N after deduplication
+    predictions_df = predictions_df.sort_values('score', ascending=False).head(top_n)
     
     # 6. Output Results
     print(f"\n🎯 Top {len(predictions_df)} Predicted Clip Moments:")
