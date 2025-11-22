@@ -1,257 +1,293 @@
-# Auto-Clip ML: Developer Guide
+# Agent Development Guide
 
-> **Quick Start for New Contributors**  
-> This document explains the project architecture, goals, and how to contribute effectively.
+## Project Goal
 
----
+Build an ML-powered system to automatically identify clip-worthy moments from Twitch VODs using chat-based behavioral features. The system should achieve reasonable precision (40-50%) on comedy-focused streamers while maintaining interpretability and computational efficiency.
 
-## 🎯 Project Goal
+## Architecture Overview
 
-Build an **ML-powered system** that automatically detects "clip-worthy" moments in Twitch streams by analyzing chat patterns.
+### Data Pipeline
 
-### Core Innovation
-Instead of hardcoded rules, we use **viewers' clip creation behavior as ground truth**:
-- Monitor chat continuously
-- Mark 30-second windows *before* clips as positive examples
-- Train a Random Forest classifier to recognize these patterns
-- Deploy for real-time clip detection
+1. **Collection** - Mine VODs via Twitch API and TwitchDownloaderCLI
+2. **Labeling** - Use official Twitch clips as ground truth
+3. **Feature Extraction** - Convert chat windows to numerical features
+4. **Training** - Random Forest with sample weighting
+5. **Inference** - Predict on new VODs with threshold tuning
 
----
+### Key Design Decisions
 
-## � Architecture Overview
+**Why Random Forest?**
+- Interpretable feature importance
+- Handles class imbalance well
+- Fast training and inference
+- No GPU required
+- Good baseline for tabular data
 
-```
-auto-clipper-ML/
-├── data_collection/      # VOD mining & live stream monitoring
-│   ├── mine_vods.py     # Download past VODs + chat + clips
-│   ├── monitor_live_stream.py   # Real-time chat logger
-│   ├── detect_clip_events.py    # Clip event poller
-│   └── build_training_data.py   # Window labeling
-├── ml/                   # Machine learning pipeline  
-│   ├── features.py      # Feature extraction (10 chat-based features)
-│   ├── extract_features.py      # Batch feature generation
-│   ├── train.py         # Random Forest training
-│   └── visualize_features.py    # Statistical analysis & plots
-├── utils/               # Shared utilities
-│   ├── twitch_client.py         # Twitch API wrapper
-│   ├── chat_parser.py           # IRC message parser
-│   └── twitch_downloader.py     # TwitchDownloaderCLI wrapper
-└── training_data/       # Generated datasets
-    ├── chat_*.csv                # Raw chat logs
-    ├── dataset_*.csv             # Labeled windows
-    └── features/features_*.csv   # ML-ready feature matrices
-```
+**Why Chat-Only Features?**
+- Audio/video features require significant compute
+- Chat signals correlate with high-engagement moments
+- Easier to collect and process at scale
+- Sufficient for comedy/reaction content
 
----
+**Why 30-Second Windows?**
+- Matches typical clip length
+- Balances context vs granularity
+- Aligns with Twitch's clip creation behavior
 
-## 🧠 How It Works
+## Code Structure
 
-### 1. Data Collection
+### Data Collection (`data_collection/`)
 
-**VOD Mining** (Fastest):
-```bash
-python data_collection/mine_vods.py jynxzi --limit 10
-```
-- Downloads chat logs from past broadcasts
-- Fetches clips created during the VOD
-- Labels 30-second windows before each clip as positive examples
+**mine_vods.py**
+- Primary data collection script
+- Downloads chat via TwitchDownloaderCLI
+- Fetches clips from Twitch API
+- Generates labeled datasets with 30s windows
+- Implements view count filtering (8+ views)
+- Auto-deletes JSON files to save space
 
-**Live Monitoring** (Real-time):
-```bash
-python data_collection/collect_data.py jynxzi
-```
-- Monitors live chat via WebSocket
-- Polls Twitch API for new clips
-- Combines into labeled dataset
+**Key Parameters:**
+- `window_size`: 30 seconds
+- `step_size`: 10 seconds (overlapping windows)
+- `reaction_window`: 30 seconds after chat window
+- `min_views`: 8 (filters low-quality clips)
 
-### 2. Feature Extraction
+### Feature Engineering (`ml/features.py`)
 
-From raw chat → 10 numerical features:
+**FeatureExtractor Class**
+- Extracts 10 numerical features from chat windows
+- Filters non-reaction messages (@ mentions, commands)
+- Separates emote detection from CAPS detection
 
-| Category | Features |
-|----------|----------|
-| **Velocity** | `msg_count`, `msgs_per_sec` |
-| **Engagement** | `unique_chatters`, `chatter_ratio` |
-| **Content** | `avg_msg_length`, `caps_ratio`, `emote_ratio`, `question_ratio` |
-| **Diversity** | `gini_coefficient` (word distribution) |
-| **Sentiment** | `sentiment_score` (hype vs. shock lexicon) |
+**Feature Categories:**
+1. Volume: msg_count, msgs_per_sec, unique_chatters
+2. Engagement: chatter_ratio, gini_coefficient
+3. Content: emote_ratio, caps_ratio, avg_msg_length
+4. Sentiment: sentiment_score, question_ratio
 
-```bash
-python ml/extract_features.py
-```
+**Important Implementation Details:**
+- Emote regex: `\b[A-Z][A-Z0-9]+\b` (2+ caps, no lowercase)
+- CAPS only counts non-emote words to avoid double-counting
+- Filters messages starting with @, /, !, $ before content analysis
+- Volume features use ALL messages, content features use filtered messages
 
-**Key Insight**: Shorter messages (`LUL`, `POG`) correlate with clips (Cohen's d = -0.50)
+### Model Training (`ml/train.py`)
 
-### 3. Model Training
+**Training Pipeline:**
+1. Load features from `training_data/features/`
+2. Drop metadata columns (is_clip, vod_id, window_start, clip_count)
+3. Prepare sample weights based on clip_count
+4. Train/test split (80/20, stratified)
+5. Train Random Forest with class_weight='balanced'
+6. Threshold tuning (0.2-0.6 range)
+7. Save model package with optimal threshold
 
-**Random Forest Classifier** with:
-- **Class balancing**: `class_weight='balanced'` (clips are rare ~27%)
-- **Consensus weighting**: Windows with multiple clips weighted higher
-- **Cross-validation**: 80/20 train/test split
-
-```bash
-python ml/train.py
-```
-
-**Current Performance**:
-- Precision: 61% (when it predicts clip, it's right 61% of the time)
-- Recall: 28% (catches 28% of actual clips)
-- **Goal**: 70% precision, 80% recall with more data
-
----
-
-## 🔧 Key Design Decisions
-
-### Why Random Forest?
-- Fast training & inference (<1s)
-- Handles non-linear patterns
-- Built-in feature importance
-- No hyperparameter tuning required
-
-### Why Chat-Based Features?
-- Testing showed chat velocity **does** spike at clip moments
-- Different patterns for different content (kills, fails, comedy)
-- Generic features = works across streamers/games
-
-### Consensus Weighting
-Windows with 3+ clips in 30s get **2x weight** during training:
-- Reduces noise from random single clips
-- Model learns from high-agreement moments
-- No circular logic (clip count not a feature)
-
----
-
-## 📊 Data Analysis
-
-Generate comprehensive analysis:
-```bash
-python ml/visualize_features.py
-```
-
-Outputs (saved to `training_data/visualizations/`):
-- Class balance plots
-- Feature distributions (histogram overlays)
-- Box plots (clip vs non-clip)
-- Correlation heatmaps
-- Mann-Whitney U tests + Cohen's d effect sizes
-- Data quality report
-
----
-
-## 🗂️ Storage Optimization
-
-**Problem**: Each VOD = ~300 MB (JSON) + 10 MB (CSV)  
-**Solution**: Auto-cleanup after conversion
-
-```bash
-# Default: Delete JSON after CSV conversion (saves 95%)
-python data_collection/mine_vods.py jynxzi --limit 50
-
-# Keep JSON for debugging
-python data_collection/mine_vods.py jynxzi --limit 5 --keep-json
-```
-
-See [`STORAGE_OPTIMIZATION.md`](STORAGE_OPTIMIZATION.md) for details.
-
----
-
-## 🚀 Contributing Workflow
-
-### Adding a New Feature
-
-1. **Extract Logic** (`ml/features.py`):
+**Sample Weighting:**
 ```python
-def _calculate_my_feature(self, window_chat: pd.DataFrame) -> float:
-    # Your feature calculation
-    return value
-
-def extract_features(self, window_chat):
-    # ...
-    features['my_feature'] = self._calculate_my_feature(window_chat)
+# Non-clip windows: weight = 1.0
+# Clip windows: weight = 1.0 + (clip_count - 1) * 0.5
+# Example: 3 clips in window = weight 2.0
 ```
 
-2. **Test** on small dataset:
+**Threshold Selection:**
+- Tests thresholds: [0.2, 0.3, 0.4, 0.5, 0.6]
+- Selects threshold with highest F1 score
+- Typically optimal at 0.2 (favors recall)
+
+### Prediction (`ml/predict_vod.py`)
+
+**Two Modes:**
+
+1. **Single VOD:**
+   ```bash
+   python ml/predict_vod.py 2624604114 --top 20
+   ```
+
+2. **Batch Processing:**
+   ```bash
+   python ml/predict_vod.py --all --top 50
+   ```
+
+**Deduplication:**
+- 3-minute window per VOD
+- Keeps highest-scoring prediction in each window
+- Prevents clustered predictions (7m40s, 7m50s, 8m00s)
+
+## Development Workflow
+
+### Adding New Features
+
+1. Update `FeatureExtractor.extract_features()` in `ml/features.py`
+2. Re-run `python ml/extract_features.py` on all datasets
+3. Retrain model with `python ml/train.py`
+4. Analyze feature importance in output
+
+### Collecting New Data
+
+1. Run `python data_collection/mine_vods.py <streamer> --limit <N>`
+2. Extract features: `python ml/extract_features.py`
+3. Retrain: `python ml/train.py --streamer <streamer>`
+4. Validate: `python ml/predict_vod.py --all --top 50`
+
+### Analyzing Results
+
+1. Generate visualizations: `python ml/visualize_features.py`
+2. Check `training_data/visualizations/` for:
+   - Feature distributions
+   - Statistical tests (Mann-Whitney U, Cohen's d)
+   - Correlation heatmaps
+   - Data quality reports
+
+## Storage Optimization
+
+### Automatic Cleanup
+- JSON chat logs deleted after CSV conversion (saves ~140MB per VOD)
+- Use `--keep-json` flag to preserve if needed
+
+### Manual Cleanup
 ```bash
-python ml/extract_features.py  # Regenerate features
-python ml/visualize_features.py  # Check significance (p < 0.05?)
+# Remove old feature files
+Remove-Item training_data\features\*.csv
+
+# Remove predictions
+Remove-Item predictions\*.csv
 ```
 
-3. **Retrain**:
-```bash
-python ml/train.py  # Did precision/recall improve?
-```
+### What to Keep
+- `training_data/chat_*.csv` - Expensive to re-download
+- `training_data/dataset_*.csv` - Labeled windows
+- `models/detector_v1.pkl` - Trained model
 
-### Improving Recall (Current Challenge)
+## Statistical Validation
 
-The model only catches 28% of clips. To improve:
-1. **Collect more data** (50-100 VODs, diverse streamers)
-2. **Add temporal features** (spike duration, acceleration)
-3. **Tune hyperparameters** (`n_estimators`, `max_depth`)
-4. **Try ensemble** (combine with velocity threshold)
-
----
-
-## 🔬 Statistical Validation
-
+### Feature Significance
 All features tested with:
-- **Mann-Whitney U test** (non-parametric significance)
-- **Cohen's d** (effect size)
-- **Correlation analysis** (with `is_clip` target)
+- Mann-Whitney U test (p < 0.05)
+- Cohen's d effect size
 
-**Current Results** (p < 0.001):
-- `avg_msg_length`: **d = -0.50** (large effect)
-- `msg_count`: **d = 0.45** (medium effect)
-- `caps_ratio`: **d = 0.38** (medium effect)
+**Strong Predictors (d > 0.4):**
+- clip_count (d = 7.59) - used for weighting only
+- msgs_per_sec (d = 0.59)
+- unique_chatters (d = 0.58)
+- gini_coefficient (d = 0.47)
+- emote_ratio (d = 0.43)
 
-Non-significant (p > 0.05):
-- `sentiment_score` (lexicon needs improvement)
-- `chatter_ratio` (not predictive)
+**Weak Predictors (d < 0.1):**
+- caps_ratio (d = 0.06)
+- question_ratio (d = 0.07)
 
----
+### Model Performance
 
-## 🐛 Common Issues
+**Squeex-Only Model (37 VODs, 1789 clips):**
+- Precision: 9% at threshold 0.2
+- Recall: 2% at threshold 0.2
+- F1: 0.03
+- Class imbalance: 39.85:1
 
-### ModuleNotFoundError
+**Interpretation:**
+- Low precision indicates many false positives
+- Low recall indicates model is very conservative
+- High class imbalance makes learning difficult
+- Single-streamer models show improved consistency
+
+## Known Limitations
+
+### Architectural
+- Chat-only signals miss visual gags and silent comedy
+- 30-second windows lack long-term narrative context
+- Random Forest cannot learn temporal patterns
+- Precision ceiling around 60-70% for chat-only approach
+
+### Data Quality
+- Not all Twitch clips are "TikTok-worthy"
+- View count filtering helps but not perfect
+- Streamer-specific patterns vary widely
+- Low-activity streams have insufficient signal
+
+### Feature Engineering
+- CAPS detection weak on Squeex (comedy style)
+- Sentiment lexicon needs expansion
+- Emote regex misses custom channel emotes
+- No temporal features (acceleration, momentum)
+
+## Preferences and Conventions
+
+### Code Style
+- Use absolute file paths
+- Type hints for function signatures
+- Docstrings for all public functions
+- No emoji in documentation or code comments
+
+### Git Workflow
+- Commit after each logical change
+- Descriptive commit messages with context
+- Keep training data out of version control
+- Ignore tools/, logs/, .env files
+
+### Error Handling
+- Graceful degradation (skip bad VODs)
+- Informative error messages
+- Progress bars for long operations
+- Auto-cleanup on interruption
+
+## Future Considerations
+
+### Potential Improvements
+- Temporal features (spike acceleration, momentum)
+- Streamer-specific models (comedy vs gameplay)
+- Better ground truth filtering (view count + engagement)
+- Ensemble methods (Random Forest + XGBoost)
+
+### Scaling Challenges
+- Audio features require GPU and storage
+- Video features are computationally expensive
+- Real-time inference needs optimization
+- Multi-streamer models need more data
+
+## Environment Setup
+
+### Required Tools
+- Python 3.11+
+- TwitchDownloaderCLI (in tools/ directory)
+- Twitch API credentials (.env file)
+
+### Installation
 ```bash
+python -m venv .venv
+.venv\Scripts\activate
 pip install -r requirements.txt
 ```
 
-### TwitchDownloader Not Found
-Download from: https://github.com/lay295/TwitchDownloader/releases  
-Place `TwitchDownloaderCLI.exe` in `tools/`
+### Configuration
+Create `.env` file:
+```
+TWITCH_CLIENT_ID=your_client_id
+TWITCH_CLIENT_SECRET=your_client_secret
+```
 
-### Empty Datasets
-If VOD has <5 clips, it's skipped automatically. Pick popular streamers!
+## Debugging Tips
 
----
+### Common Issues
 
-## 📚 Key References
+**"No feature files found"**
+- Run `python ml/extract_features.py` first
 
-- **Twitch API Docs**: https://dev.twitch.tv/docs/api/
-- **Random Forest**: https://scikit-learn.org/stable/modules/ensemble.html#forest
-- **Mann-Whitney U**: https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.mannwhitneyu.html
+**"Model not found"**
+- Train model with `python ml/train.py`
 
----
+**Low precision/recall**
+- Check class imbalance in data quality report
+- Try single-streamer training
+- Adjust threshold (lower = more recall, less precision)
 
-## 🎓 Learning Resources
+**Empty predictions**
+- Lower threshold: `--threshold 0.1`
+- Check if VOD has sufficient chat activity
+- Verify feature extraction completed
 
-New to ML? Start here:
-1. **Random Forests**: https://www.youtube.com/watch?v=J4Wdy0Wc_xQ
-2. **Feature Engineering**: https://www.kaggle.com/learn/feature-engineering
-3. **Imbalanced Data**: https://machinelearningmastery.com/tactics-to-combat-imbalanced-classes/
-
----
-
-## ✅ Quick Validation Checklist
-
-Before mass data collection:
-- [ ] Run `mine_vods.py` on 2-3 test VODs
-- [ ] Verify `clip_count` column exists in datasets
-- [ ] Run `extract_features.py` successfully
-- [ ] Check `visualize_features.py` for feature significance
-- [ ] Train model and check metrics improve
-- [ ] Confirm JSON auto-cleanup works (check file sizes)
-
----
-
-**Questions?** Check [`README.md`](README.md) for setup or [`implementation_plan.md`](.gemini/antigravity/brain/2703574d-76af-4c02-88a3-f87ca59fe95c/implementation_plan.md) for detailed design decisions.
+### Validation Checklist
+1. Check data quality report for class balance
+2. Verify feature distributions are reasonable
+3. Confirm statistical significance (p < 0.05)
+4. Test predictions on known good VODs
+5. Manually review top 10 predictions for quality

@@ -1,180 +1,197 @@
-# Auto-Clip ML
+# Twitch Clip Detection ML Pipeline
 
-**Self-learning system for automatic Twitch clip detection using machine learning**
+A machine learning system that automatically identifies clip-worthy moments from Twitch VODs using chat-based features.
 
-## 🎯 What It Does
+## Project Overview
 
-Automatically identifies clip-worthy moments from Twitch livestreams by learning from viewer behavior. The system watches what viewers clip in real-time and trains a model to recognize similar patterns, eliminating the need for manual labeling or hardcoded rules.
+This project uses Random Forest classification to predict high-engagement moments in Twitch streams by analyzing chat patterns. The system processes VOD chat logs, extracts behavioral features, and identifies moments that correlate with viewer-created clips.
 
-## 🚀 Key Innovation
+### Key Results
 
-**Zero manual labeling** - The system learns community-specific "clip-worthy" patterns by observing when viewers create clips, making it adaptable to any streamer's content style.
+- Precision: 9% at threshold 0.2
+- Recall: 2% at threshold 0.2
+- Successfully detects high-energy moments (jumpscares, jokes, reactions)
+- Works best on comedy-focused streamers with consistent chat patterns
 
-## 📋 How It Works
+## Architecture
 
-1. **Watch** livestream chat via Twitch IRC
-2. **Detect** when viewers create clips via Twitch API
-3. **Extract** chat features (velocity, engagement, content patterns)
-4. **Train** Random Forest model on labeled examples
-5. **Predict** future clip-worthy moments in real-time
+### Data Collection Pipeline
 
-## 🏗️ Project Structure
+1. **VOD Mining** (`data_collection/mine_vods.py`)
+   - Downloads chat logs via TwitchDownloaderCLI
+   - Fetches clip metadata from Twitch API
+   - Generates labeled datasets (30s windows, 10s step)
+   - Filters clips by view count (minimum 8 views)
+   - Implements consensus weighting (multiple clips = higher quality)
+
+2. **Feature Extraction** (`ml/extract_features.py`)
+   - Processes chat windows into numerical features
+   - Filters non-reaction messages (mentions, commands)
+   - Separates emote detection from CAPS detection
+   - Preserves metadata for analysis
+
+### Machine Learning Pipeline
+
+1. **Feature Engineering** (`ml/features.py`)
+   - 10 chat-based features:
+     - Volume: `msg_count`, `msgs_per_sec`, `unique_chatters`
+     - Engagement: `chatter_ratio`, `gini_coefficient`
+     - Content: `emote_ratio`, `caps_ratio`, `avg_msg_length`
+     - Sentiment: `sentiment_score`, `question_ratio`
+   - Filters @ mentions and bot commands (/, !, $)
+   - Avoids double-counting emotes as CAPS
+
+2. **Model Training** (`ml/train.py`)
+   - Random Forest classifier (100 estimators)
+   - Sample weighting based on clip consensus
+   - Threshold tuning (0.2-0.6 range)
+   - Supports single-streamer training via `--streamer` flag
+
+3. **Prediction** (`ml/predict_vod.py`)
+   - Single VOD analysis
+   - Batch processing across all VODs (`--all` flag)
+   - 3-minute deduplication window
+   - Generates clickable Twitch URLs
+
+### Analysis Tools
+
+- **Visualization** (`ml/visualize_features.py`)
+  - Feature distributions and box plots
+  - Correlation heatmaps
+  - Statistical significance tests (Mann-Whitney U, Cohen's d)
+  - Data quality reports
+
+## Project Structure
 
 ```
 auto-clipper-ML/
-├── data_collection/          # Live monitoring and clip detection
-│   ├── monitor_live_stream.py
-│   ├── detect_clip_events.py
-│   └── build_training_data.py  (TODO)
-│
-├── ml/                        # Machine learning pipeline
-│   ├── features.py            (TODO)
-│   ├── train.py               (TODO)
-│   └── predict.py             (TODO)
-│
-├── utils/                     # Shared utilities
+├── data_collection/
+│   ├── mine_vods.py          # VOD + clip data collection
+│   ├── detect_clip_events.py # Live clip monitoring
+│   └── monitor_live_stream.py # Live chat monitoring
+├── ml/
+│   ├── features.py            # Feature extraction logic
+│   ├── extract_features.py    # Batch feature processing
+│   ├── train.py               # Model training pipeline
+│   ├── predict_vod.py         # Inference tool
+│   └── visualize_features.py  # Analysis and visualization
+├── utils/
 │   ├── twitch_client.py       # Twitch API wrapper
-│   └── chat_parser.py         # IRC message parser
-│
-├── models/                    # Saved ML models (.pkl files)
-├── training_data/             # Labeled datasets
-├── logs/                      # Chat and clip logs
-└── new_plan/                  # Architecture documents
+│   ├── twitch_downloader.py   # TwitchDownloaderCLI wrapper
+│   └── chat_parser.py         # IRC chat parser
+├── training_data/
+│   ├── chat_*.csv             # VOD chat logs
+│   ├── dataset_*.csv          # Labeled windows
+│   ├── features/              # Extracted features
+│   └── visualizations/        # Analysis outputs
+├── models/
+│   └── detector_v1.pkl        # Trained model + metadata
+└── predictions/
+    └── predictions_*.csv      # Inference results
 ```
 
-## 🛠️ Setup
+## Usage
 
-### Prerequisites
+### Data Collection
+
+```bash
+# Mine VODs for a specific streamer
+python data_collection/mine_vods.py squeex --limit 40
+
+# Extract features from datasets
+python ml/extract_features.py
+```
+
+### Training
+
+```bash
+# Train on all data
+python ml/train.py
+
+# Train on specific streamer
+python ml/train.py --streamer squeex
+```
+
+### Prediction
+
+```bash
+# Predict on single VOD
+python ml/predict_vod.py 2624604114
+
+# Process all VODs and get top moments
+python ml/predict_vod.py --all --top 50
+
+# Custom threshold
+python ml/predict_vod.py --all --threshold 0.15 --top 100
+```
+
+### Analysis
+
+```bash
+# Generate visualizations and statistical reports
+python ml/visualize_features.py
+```
+
+## Technical Details
+
+### Ground Truth
+
+- Uses Twitch's official clips as labels
+- Filters clips by view count (8+ views)
+- Implements 30-second reaction window
+- Counts clip consensus for sample weighting
+
+### Feature Design
+
+- Filters non-reaction messages to reduce noise
+- Separates emote detection from CAPS to avoid double-counting
+- Uses Gini coefficient for word diversity
+- Custom sentiment lexicon for Twitch slang
+
+### Model Optimization
+
+- Threshold tuning for precision/recall trade-off
+- Class balancing via `class_weight='balanced'`
+- Sample weighting based on clip consensus
+- 3-minute deduplication for clustered predictions
+
+## Dependencies
+
 - Python 3.11+
-- Twitch Developer Account (for API access)
+- scikit-learn (Random Forest, metrics)
+- pandas (data processing)
+- numpy (numerical operations)
+- matplotlib, seaborn (visualization)
+- scipy (statistical tests)
+- tqdm (progress bars)
+- python-dotenv (environment variables)
+- TwitchDownloaderCLI (external tool for chat download)
 
-### Installation
-
-1. **Clone repository**
-   ```bash
-   git clone <repository-url>
-   cd auto-clipper-ML
-   ```
-
-2. **Create virtual environment**
-   ```bash
-   python -m venv venv
-   source venv/bin/activate  # On Windows: venv\Scripts\activate
-   ```
-
-3. **Install dependencies**
-   ```bash
-   pip install -r requirements.txt
-   ```
-
-4. **Set up Twitch API credentials**
-   
-   Get your credentials from: https://dev.twitch.tv/console/apps
-   
-   ```bash
-   # Create .env file
-   echo "TWITCH_CLIENT_ID=your_client_id_here" > .env
-   echo "TWITCH_CLIENT_SECRET=your_client_secret_here" >> .env
-   ```
-   
-   Or set environment variables:
-   ```bash
-   export TWITCH_CLIENT_ID="your_client_id"
-   export TWITCH_CLIENT_SECRET="your_client_secret"
-   ```
-
-## 📊 Usage
-
-### Monitor Live Chat
-
+Install via:
 ```bash
-python data_collection/monitor_live_stream.py <channel> [duration_seconds]
-
-# Example: Monitor xQc's chat for 1 hour
-python data_collection/monitor_live_stream.py xqc 3600
+pip install -r requirements.txt
 ```
 
-Outputs: `logs/<channel>_<timestamp>.csv` with all chat messages
+## Configuration
 
-### Detect Clip Events
-
-```bash
-python data_collection/detect_clip_events.py <channel> [poll_interval] [duration_seconds]
-
-# Example: Poll for clips every 30 seconds for 1 hour
-python data_collection/detect_clip_events.py xqc 30 3600
+Create a `.env` file with Twitch API credentials:
+```
+TWITCH_CLIENT_ID=your_client_id
+TWITCH_CLIENT_SECRET=your_client_secret
 ```
 
-Outputs: `logs/<channel>_clips_<timestamp>.csv` with clip metadata
+## Limitations
 
-### Build Training Data (Coming Soon)
+- Chat-only signals have precision ceiling (~60-70%)
+- Misses silent comedy and visual gags
+- Requires consistent chat activity
+- Best performance on high-energy, comedy-focused streams
+- Single-streamer models outperform general models
 
-```bash
-python data_collection/build_training_data.py <chat_log> <clip_log>
-```
+## Development Notes
 
-Combines chat and clip logs into labeled training dataset.
-
-## 🎓 ML Pipeline (Coming Soon)
-
-### Train Model
-```bash
-python ml/train.py --data training_data/dataset.csv --output models/detector_v1.pkl
-```
-
-### Real-time Prediction
-```bash
-python ml/predict.py --channel xqc --model models/detector_v1.pkl
-```
-
-## 📈 Development Roadmap
-
-### ✅ Week 1: Data Collection (IN PROGRESS)
-- [x] Twitch API wrapper
-- [x] IRC chat parser  
-- [x] Live stream monitor
-- [x] Clip event detector
-- [ ] Training data builder
-- [ ] Overnight data collection run
-
-### 📅 Week 2: ML Training & Validation
-- [ ] Feature extraction (15 core features)
-- [ ] Random Forest training
-- [ ] Evaluation pipeline
-- [ ] Target: 70%+ precision, 80%+ recall
-
-### 📅 Week 3: Real-Time Integration
-- [ ] Real-time inference engine
-- [ ] Live validation testing
-- [ ] Performance optimization
-- [ ] Documentation & polish
-
-## 🎯 Success Metrics
-
-**Technical MVP Goals:**
-- ✅ Automated training data collection
-- Precision ≥ 70% (most detections are good)
-- Recall ≥ 80% (catches most clip moments)
-- Latency < 1s (real-time capable)
-
-## 📚 Documentation
-
-See `new_plan/` directory for detailed architecture:
-- `00_LEARNINGS.md` - Technical insights from initial testing
-- `01_EXECUTIVE_SUMMARY.md` - Project overview and value prop
-- `02_ARCHITECTURE.md` - System design and ML approach
-- `03_ROADMAP.md` - Implementation timeline
-
-## 🤝 Contributing
-
-This is currently a solo research project. Feedback and suggestions welcome!
-
-## 📝 License
-
-MIT License (or specify your license)
-
-## 🔗 Resources
-
-- [Twitch API Documentation](https://dev.twitch.tv/docs/api/)
-- [Twitch IRC Guide](https://dev.twitch.tv/docs/irc/)
-- [TwitchDownloaderCLI](https://github.com/lay295/TwitchDownloader)
+- All file paths use absolute paths
+- Training data is preserved (expensive to re-download)
+- JSON chat logs auto-deleted after CSV conversion
+- Model package includes optimal threshold and feature names
+- Git ignores tools/, logs/, and environment files
