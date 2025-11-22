@@ -132,7 +132,7 @@ class VodMiner:
         clips = self.fetch_clips_for_vod(broadcaster_id, vod_id, created_at, clip_end_time)
         
         # Filter clips by view count (only keep high-quality clips)
-        min_views = 50
+        min_views = 8
         clips_before = len(clips)
         clips = [c for c in clips if c.get('view_count', 0) >= min_views]
         clips_after = len(clips)

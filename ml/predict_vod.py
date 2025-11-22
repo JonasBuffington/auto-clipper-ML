@@ -213,6 +213,126 @@ def predict_vod(vod_id: str, model_path: str, threshold: float = None, top_n: in
     print(f"   Total predictions: {len(predictions_df)}")
 
 
+def process_all_vods(model_path: str, threshold: float = None, top_n: int = 20):
+    """
+    Process ALL VODs in training_data and return top N predictions across all.
+    
+    Args:
+        model_path: Path to trained model
+        threshold: Prediction threshold
+        top_n: Number of top predictions to return across ALL VODs
+    """
+    print(f"\n🎬 Processing ALL VODs in training_data/")
+    
+    # Find all chat CSV files
+    data_dir = Path("training_data")
+    chat_files = list(data_dir.glob("chat_*.csv"))
+    
+    if not chat_files:
+        print("❌ No chat files found in training_data/")
+        return
+    
+    print(f"Found {len(chat_files)} VOD chat files\n")
+    
+    # Load model once
+    model_pkg = joblib.load(model_path)
+    clf = model_pkg['model']
+    optimal_threshold = model_pkg.get('optimal_threshold', 0.5)
+    feature_names = model_pkg['feature_names']
+    
+    if threshold is None:
+        threshold = optimal_threshold
+    
+    print(f"Using threshold: {threshold:.2f}\n")
+    
+    # Process each VOD and collect ALL predictions
+    all_predictions = []
+    
+    for chat_file in tqdm(chat_files, desc="Processing VODs"):
+        vod_id = chat_file.stem.replace('chat_', '')
+        
+        # Load chat
+        df_chat = pd.read_csv(chat_file)
+        df_chat = df_chat.sort_values('offset_seconds')
+        max_offset = df_chat['offset_seconds'].max()
+        
+        # Extract features
+        extractor = FeatureExtractor()
+        window_size = 30
+        step_size = 10
+        
+        for current_offset in range(0, int(max_offset - window_size) + 1, step_size):
+            window_end = current_offset + window_size
+            mask = (df_chat['offset_seconds'] >= current_offset) & (df_chat['offset_seconds'] < window_end)
+            window_chat = df_chat[mask]
+            
+            if len(window_chat) < 5:
+                continue
+            
+            feats = extractor.extract_features(window_chat)
+            X = pd.DataFrame([[feats[name] for name in feature_names]], columns=feature_names)
+            proba = clf.predict_proba(X)[0, 1]
+            
+            if proba >= threshold:
+                all_predictions.append({
+                    'vod_id': vod_id,
+                    'timestamp_seconds': current_offset,
+                    'timestamp': format_timestamp(current_offset),
+                    'score': proba,
+                    'msg_count': feats['msg_count'],
+                    'msgs_per_sec': feats['msgs_per_sec'],
+                    'emote_ratio': feats['emote_ratio'],
+                    'caps_ratio': feats['caps_ratio']
+                })
+    
+    # Convert to DataFrame
+    predictions_df = pd.DataFrame(all_predictions)
+    
+    if len(predictions_df) == 0:
+        print(f"\n❌ No predictions above threshold {threshold:.2f}")
+        return
+    
+    print(f"\n🔍 Found {len(predictions_df)} predictions across all VODs")
+    
+    # Deduplicate within each VOD
+    print(f"Deduplicating predictions (3-minute window per VOD)...")
+    deduped_predictions = []
+    
+    for vod_id in predictions_df['vod_id'].unique():
+        vod_preds = predictions_df[predictions_df['vod_id'] == vod_id]
+        vod_preds_deduped = deduplicate_predictions(vod_preds, window_minutes=3)
+        deduped_predictions.append(vod_preds_deduped)
+    
+    predictions_df = pd.concat(deduped_predictions, ignore_index=True)
+    print(f"After deduplication: {len(predictions_df)} predictions\n")
+    
+    # Get top N across ALL VODs
+    predictions_df = predictions_df.sort_values('score', ascending=False).head(top_n)
+    
+    # Output
+    print(f"🎯 Top {len(predictions_df)} Moments Across All VODs:")
+    print("=" * 100)
+    
+    for idx, row in predictions_df.iterrows():
+        url = f"https://www.twitch.tv/videos/{row['vod_id']}?t={row['timestamp']}"
+        print(f"\n{idx+1}. VOD {row['vod_id']} @ {row['timestamp']} (Score: {row['score']:.3f})")
+        print(f"   📊 {row['msg_count']:.0f} msgs ({row['msgs_per_sec']:.1f}/s) | "
+              f"Emotes: {row['emote_ratio']:.1%} | CAPS: {row['caps_ratio']:.1%}")
+        print(f"   🔗 {url}")
+    
+    # Save to CSV
+    output_dir = Path("predictions")
+    output_dir.mkdir(exist_ok=True)
+    output_file = output_dir / f"predictions_all_vods.csv"
+    
+    predictions_df['twitch_url'] = predictions_df.apply(
+        lambda row: f"https://www.twitch.tv/videos/{row['vod_id']}?t={row['timestamp']}", axis=1
+    )
+    
+    predictions_df.to_csv(output_file, index=False)
+    print(f"\n💾 Saved predictions to: {output_file}")
+
+
 def main():
     parser = argparse.ArgumentParser(
         description="Apply trained model to a VOD and output predicted clip moments",
@@ -230,7 +350,9 @@ Examples:
         """
     )
     
-    parser.add_argument("vod_id", help="Twitch VOD ID")
+    parser.add_argument("vod_id", nargs='?', default=None, help="Twitch VOD ID (or use --all for all VODs)")
+    parser.add_argument("--all", action="store_true",
+                       help="Process ALL VODs in training_data/ and show top moments")
     parser.add_argument("--model", default="models/detector_v1.pkl", 
                        help="Path to trained model (default: models/detector_v1.pkl)")
     parser.add_argument("--threshold", type=float, default=None,
@@ -246,7 +368,16 @@ Examples:
         print(f"   Train a model first with: python ml/train.py")
         return
     
-    predict_vod(args.vod_id, args.model, args.threshold, args.top)
+    # Process all VODs or single VOD
+    if args.all:
+        process_all_vods(args.model, args.threshold, args.top)
+    else:
+        if not args.vod_id:
+            print("❌ Please provide a VOD ID or use --all flag")
+            print("   Example: python ml/predict_vod.py 2624604114")
+            print("   Example: python ml/predict_vod.py --all --top 50")
+            return
+        predict_vod(args.vod_id, args.model, args.threshold, args.top)
 
 
 if __name__ == "__main__":
