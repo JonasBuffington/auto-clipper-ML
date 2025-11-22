@@ -6,6 +6,10 @@ import os
 import time
 import requests
 from typing import Optional, List, Dict, Any
+from dotenv import load_dotenv
+
+# Load environment variables from .env file
+load_dotenv()
 
 
 class TwitchClient:
@@ -161,6 +165,25 @@ class TwitchClient:
         streams = data.get("data", [])
         return streams[0] if streams else None
     
+    def get_videos(self, broadcaster_id: str, first: int = 5) -> List[Dict[str, Any]]:
+        """
+        Get recent VODs (archives) for a broadcaster
+        
+        Args:
+            broadcaster_id: Broadcaster ID
+            first: Number of videos to return
+            
+        Returns:
+            List of video objects
+        """
+        params = {
+            "user_id": broadcaster_id,
+            "type": "archive",
+            "first": first
+        }
+        data = self._make_request("/videos", params)
+        return data.get("data", [])
+
     def is_live(self, broadcaster_id: str) -> bool:
         """
         Check if broadcaster is currently live
