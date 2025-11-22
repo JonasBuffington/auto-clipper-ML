@@ -130,10 +130,17 @@ class VodMiner:
         # 2. Fetch Clips
         print("Fetching clips...")
         clips = self.fetch_clips_for_vod(broadcaster_id, vod_id, created_at, clip_end_time)
-        print(f"Found {len(clips)} clips for this VOD.")
+        
+        # Filter clips by view count (only keep high-quality clips)
+        min_views = 50
+        clips_before = len(clips)
+        clips = [c for c in clips if c.get('view_count', 0) >= min_views]
+        clips_after = len(clips)
+        
+        print(f"Found {clips_before} clips total, {clips_after} with {min_views}+ views (filtered {clips_before - clips_after})")
         
         if not clips:
-            print("No clips found for this VOD. Skipping dataset generation.")
+            print(f"No clips with {min_views}+ views found for this VOD. Skipping dataset generation.")
             return
         
         # 3. Build Dataset

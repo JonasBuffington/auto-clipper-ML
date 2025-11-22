@@ -7,25 +7,6 @@ import pandas as pd
 import numpy as np
 import joblib
 from pathlib import Path
-from sklearn.ensemble import RandomForestClassifier
-from sklearn.model_selection import train_test_split
-from sklearn.metrics import classification_report, confusion_matrix, precision_score, recall_score
-import matplotlib.pyplot as plt
-import seaborn as sns
-
-def load_data(feature_dir: Path):
-    """Loads and combines all feature CSVs."""
-    files = list(feature_dir.glob("features_*.csv"))
-    if not files:
-        raise FileNotFoundError("No feature files found!")
-        
-    print(f"Loading {len(files)} feature files...")
-    dfs = []
-    for f in files:
-        dfs.append(pd.read_csv(f))
-        
-    return pd.concat(dfs, ignore_index=True)
-
 def train_model():
     # 1. Load Data
     feature_dir = Path("training_data/features")
@@ -157,4 +138,12 @@ def train_model():
     return clf, best_threshold
 
 if __name__ == "__main__":
-    train_model()
+    import argparse
+    
+    parser = argparse.ArgumentParser(description="Train clip detection model")
+    parser.add_argument("--streamer", type=str, default=None,
+                       help="Train on specific streamer only (e.g., 'squeex', 'jynxzi')")
+    
+    args = parser.parse_args()
+    
+    train_model(streamer_filter=args.streamer)
