@@ -73,6 +73,13 @@ def process_dataset(input_file: Path, output_file: Path):
         feats['vod_id'] = vod_id
         feats['window_start'] = start
         
+        # Add clip_count if available (for sample weighting in training)
+        if 'clip_count' in row:
+            feats['clip_count'] = row['clip_count']
+        else:
+            # Legacy datasets won't have this column
+            feats['clip_count'] = 1 if label == 1 else 0
+        
         feature_rows.append(feats)
         
     # 5. Save Feature Matrix

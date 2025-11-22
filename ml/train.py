@@ -37,17 +37,41 @@ def train_model():
     
     # 2. Prepare Features (X) and Target (y)
     # Drop metadata columns
-    drop_cols = ['is_clip', 'vod_id', 'window_start']
-    X = df.drop(columns=drop_cols)
+    drop_cols = ['is_clip', 'vod_id', 'window_start', 'clip_count']
+    X = df.drop(columns=[c for c in drop_cols if c in df.columns])
     y = df['is_clip']
+    
+    # Prepare sample weights based on clip consensus
+    # Windows with multiple clips get higher weight
+    if 'clip_count' in df.columns:
+        sample_weights = df['clip_count'].copy()
+        # Non-clip windows get weight 1.0
+        sample_weights[y == 0] = 1.0
+        # Clip windows get weight proportional to consensus (min 1.0, scales up)
+        # E.g., 1 clip = 1.0, 2 clips = 1.5, 3 clips = 2.0, etc.
+        sample_weights[y == 1] = 1.0 + (sample_weights[y == 1] - 1) * 0.5
+        print(f"\nSample Weighting Stats:")
+        print(f"  Non-clip avg weight: {sample_weights[y == 0].mean():.2f}")
+        print(f"  Clip avg weight: {sample_weights[y == 1].mean():.2f}")
+        print(f"  Max clip weight: {sample_weights[y == 1].max():.2f} (consensus)")
+    else:
+        # Legacy datasets without clip_count
+        sample_weights = None
+        print("\nNo clip_count column found - using equal weights")
     
     feature_names = X.columns.tolist()
     
     # 3. Train/Test Split
     # Stratify ensures we split clips evenly between train/test
-    X_train, X_test, y_train, y_test = train_test_split(
-        X, y, test_size=0.2, random_state=42, stratify=y
-    )
+    if sample_weights is not None:
+        X_train, X_test, y_train, y_test, weights_train, weights_test = train_test_split(
+            X, y, sample_weights, test_size=0.2, random_state=42, stratify=y
+        )
+    else:
+        X_train, X_test, y_train, y_test = train_test_split(
+            X, y, test_size=0.2, random_state=42, stratify=y
+        )
+        weights_train = None
     
     print(f"Training on {len(X_train)} samples, Testing on {len(X_test)} samples")
     
@@ -61,7 +85,7 @@ def train_model():
     )
     
     print("Training model...")
-    clf.fit(X_train, y_train)
+    clf.fit(X_train, y_train, sample_weight=weights_train)
     
     # 5. Evaluate
     print("\n=== Model Evaluation ===")

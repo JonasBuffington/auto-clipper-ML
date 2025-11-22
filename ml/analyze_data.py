@@ -75,7 +75,7 @@ def plot_box_plots(df: pd.DataFrame, feature_cols: list, out_dir: Path):
             df[df['is_clip'] == 0][col].dropna(),
             df[df['is_clip'] == 1][col].dropna()
         ]
-        ax.boxplot(data_to_plot, labels=['Non-Clip', 'Clip'])
+        ax.boxplot(data_to_plot, tick_labels=['Non-Clip', 'Clip'])
         ax.set_title(col)
         ax.set_ylabel('Value')
         ax.grid(True, alpha=0.3)

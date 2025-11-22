@@ -204,14 +204,17 @@ class VodMiner:
             reaction_start = window_end
             reaction_end = window_end + 30
             
-            has_clip = np.any((clip_offsets >= reaction_start) & (clip_offsets <= reaction_end))
+            # Count how many clips in this window (for sample weighting)
+            clips_in_window = np.sum((clip_offsets >= reaction_start) & (clip_offsets <= reaction_end))
+            has_clip = clips_in_window > 0
             
             windows.append({
                 'vod_offset_start': current_offset,
                 'vod_offset_end': window_end,
                 'message_count': len(window_msgs),
                 'unique_chatters': window_msgs['username'].nunique(),
-                'is_clip': 1 if has_clip else 0
+                'is_clip': 1 if has_clip else 0,
+                'clip_count': int(clips_in_window)  # For sample weighting
             })
             
             current_offset += step_size
