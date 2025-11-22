@@ -7,10 +7,37 @@ import pandas as pd
 import numpy as np
 import joblib
 from pathlib import Path
-def train_model():
+from sklearn.ensemble import RandomForestClassifier
+from sklearn.model_selection import train_test_split
+from sklearn.metrics import classification_report, confusion_matrix, precision_score, recall_score
+
+
+def train_model(streamer_filter=None):
+    """
+    Train the clip detection model.
+    
+    Args:
+        streamer_filter: Optional streamer name to train on (e.g., 'squeex')
+    """
     # 1. Load Data
     feature_dir = Path("training_data/features")
-    df = load_data(feature_dir)
+    feature_files = list(feature_dir.glob("features_*.csv"))
+    
+    if not feature_files:
+        print("No feature files found. Run extract_features.py first.")
+        return
+    
+    # Filter by streamer if specified
+    if streamer_filter:
+        feature_files = [f for f in feature_files if streamer_filter.lower() in f.name.lower()]
+        if not feature_files:
+            print(f"No feature files found for streamer: {streamer_filter}")
+            return
+        print(f"Training on {streamer_filter} only ({len(feature_files)} files)")
+    
+    print(f"Loading {len(feature_files)} feature files...")
+    dfs = [pd.read_csv(f) for f in feature_files]
+    df = pd.concat(dfs, ignore_index=True)
     
     print(f"Total samples: {len(df)}")
     print(f"Positive samples (Clips): {df['is_clip'].sum()}")
