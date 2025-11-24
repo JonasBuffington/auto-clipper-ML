@@ -76,10 +76,9 @@ auto-clipper-ML/
 └── models/               # Trained model files
 ```
 
-##Technical Stack
+## Technical Stack
 
 - **ML**: scikit-learn (Random Forest)
-- **NLP**: VADER sentiment analysis
 - **Data**: pandas, numpy
 - **Twitch**: twitch-python, TwitchDownloaderCLI
 
