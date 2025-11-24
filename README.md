@@ -1,197 +1,95 @@
-# Twitch Clip Detection ML Pipeline
+# Twitch Clip Detection
 
-A machine learning system that automatically identifies clip-worthy moments from Twitch VODs using chat-based features.
+An ML system that analyzes Twitch chat patterns to identify clip-worthy moments in VODs.
 
-## Project Overview
+## Overview
 
-This project uses Random Forest classification to predict high-engagement moments in Twitch streams by analyzing chat patterns. The system processes VOD chat logs, extracts behavioral features, and identifies moments that correlate with viewer-created clips.
+This project uses Random Forest classification to detect high-engagement moments in Twitch streams by analyzing chat behavior. It processes chat logs, extracts features like message velocity and sentiment, and predicts moments that correlate with viewer-created clips.
 
-### Key Results
+## How It Works
 
-- Precision: 9% at threshold 0.2
-- Recall: 2% at threshold 0.2
-- Successfully detects high-energy moments (jumpscares, jokes, reactions)
-- Works best on comedy-focused streamers with consistent chat patterns
+1. **Data Collection**: Downloads VOD chat logs and clip metadata from Twitch
+2. **Feature Extraction**: Converts 30-second chat windows into numerical features
+3. **Model Training**: Trains a Random Forest classifier using clip data as ground truth
+4. **Prediction**: Analyzes new VODs and ranks moments by clip-worthiness
 
-## Architecture
+## Features
 
-### Data Collection Pipeline
+- 12 engineered chat features (velocity, sentiment, emotes, engagement patterns)
+- Streamer-specific models for better accuracy
+- Real-time compatible prediction pipeline
+- Batch processing across multiple VODs
 
-1. **VOD Mining** (`data_collection/mine_vods.py`)
-   - Downloads chat logs via TwitchDownloaderCLI
-   - Fetches clip metadata from Twitch API
-   - Generates labeled datasets (30s windows, 10s step)
-   - Filters clips by view count (minimum 8 views)
-   - Implements consensus weighting (multiple clips = higher quality)
+## Status
 
-2. **Feature Extraction** (`ml/extract_features.py`)
-   - Processes chat windows into numerical features
-   - Filters non-reaction messages (mentions, commands)
-   - Separates emote detection from CAPS detection
-   - Preserves metadata for analysis
+This is an experimental project. The model produces subjectively funny moments when trained on sufficient streamer-specific data, though formal metrics remain low. Best used as a suggestion tool for human review rather than automated clipping.
 
-### Machine Learning Pipeline
+The challenge: "Funny" is highly subjective and context-dependent. Chat spikes can indicate jumpscares, comedy bits, raids, or stream events - the model must learn to distinguish clip-worthy moments from noise.
 
-1. **Feature Engineering** (`ml/features.py`)
-   - 10 chat-based features:
-     - Volume: `msg_count`, `msgs_per_sec`, `unique_chatters`
-     - Engagement: `chatter_ratio`, `gini_coefficient`
-     - Content: `emote_ratio`, `caps_ratio`, `avg_msg_length`
-     - Sentiment: `sentiment_score`, `question_ratio`
-   - Filters @ mentions and bot commands (/, !, $)
-   - Avoids double-counting emotes as CAPS
+## Usage
 
-2. **Model Training** (`ml/train.py`)
-   - Random Forest classifier (100 estimators)
-   - Sample weighting based on clip consensus
-   - Threshold tuning (0.2-0.6 range)
-   - Supports single-streamer training via `--streamer` flag
+### Setup
+```bash
+# Install dependencies
+pip install -r requirements.txt
 
-3. **Prediction** (`ml/predict_vod.py`)
-   - Single VOD analysis
-   - Batch processing across all VODs (`--all` flag)
-   - 3-minute deduplication window
-   - Generates clickable Twitch URLs
+# Configure Twitch API credentials
+cp .env.example .env
+# Edit .env with your credentials
+```
 
-### Analysis Tools
+### Collect Training Data
+```bash
+# Download chat and clips for specific VODs
+python data_collection/mine_vods.py <streamer_name> <vod_id> [vod_id2...]
+```
 
-- **Visualization** (`ml/visualize_features.py`)
-  - Feature distributions and box plots
-  - Correlation heatmaps
-  - Statistical significance tests (Mann-Whitney U, Cohen's d)
-  - Data quality reports
+### Train Model
+```bash
+# Train on all data
+python ml/train.py
+
+# Or train on specific streamer
+python ml/train.py --streamer squeex
+```
+
+### Predict Clip Moments
+```bash
+# Analyze single VOD
+python ml/predict_vod.py <vod_id>
+
+# Process all collected VODs
+python ml/predict_vod.py --all --top 40
+
+# Filter to specific streamer
+python ml/predict_vod.py --all --top 40 --streamer northernlion
+```
 
 ## Project Structure
 
 ```
 auto-clipper-ML/
-├── data_collection/
-│   ├── mine_vods.py          # VOD + clip data collection
-│   ├── detect_clip_events.py # Live clip monitoring
-│   └── monitor_live_stream.py # Live chat monitoring
-├── ml/
-│   ├── features.py            # Feature extraction logic
-│   ├── extract_features.py    # Batch feature processing
-│   ├── train.py               # Model training pipeline
-│   ├── predict_vod.py         # Inference tool
-│   └── visualize_features.py  # Analysis and visualization
-├── utils/
-│   ├── twitch_client.py       # Twitch API wrapper
-│   ├── twitch_downloader.py   # TwitchDownloaderCLI wrapper
-│   └── chat_parser.py         # IRC chat parser
-├── training_data/
-│   ├── chat_*.csv             # VOD chat logs
-│   ├── dataset_*.csv          # Labeled windows
-│   ├── features/              # Extracted features
-│   └── visualizations/        # Analysis outputs
-├── models/
-│   └── detector_v1.pkl        # Trained model + metadata
-└── predictions/
-    └── predictions_*.csv      # Inference results
+├── data_collection/       # VOD and clip data collection
+├── ml/                    # Feature extraction, training, prediction
+├── utils/                 # Twitch API and helper utilities
+├── training_data/         # Chat logs and extracted features
+└── models/               # Trained model files
 ```
 
-## Usage
+##Technical Stack
 
-### Data Collection
-
-```bash
-# Mine VODs for a specific streamer
-python data_collection/mine_vods.py squeex --limit 40
-
-# Extract features from datasets
-python ml/extract_features.py
-```
-
-### Training
-
-```bash
-# Train on all data
-python ml/train.py
-
-# Train on specific streamer
-python ml/train.py --streamer squeex
-```
-
-### Prediction
-
-```bash
-# Predict on single VOD
-python ml/predict_vod.py 2624604114
-
-# Process all VODs and get top moments
-python ml/predict_vod.py --all --top 50
-
-# Custom threshold
-python ml/predict_vod.py --all --threshold 0.15 --top 100
-```
-
-### Analysis
-
-```bash
-# Generate visualizations and statistical reports
-python ml/visualize_features.py
-```
-
-## Technical Details
-
-### Ground Truth
-
-- Uses Twitch's official clips as labels
-- Filters clips by view count (8+ views)
-- Implements 30-second reaction window
-- Counts clip consensus for sample weighting
-
-### Feature Design
-
-- Filters non-reaction messages to reduce noise
-- Separates emote detection from CAPS to avoid double-counting
-- Uses Gini coefficient for word diversity
-- Custom sentiment lexicon for Twitch slang
-
-### Model Optimization
-
-- Threshold tuning for precision/recall trade-off
-- Class balancing via `class_weight='balanced'`
-- Sample weighting based on clip consensus
-- 3-minute deduplication for clustered predictions
-
-## Dependencies
-
-- Python 3.11+
-- scikit-learn (Random Forest, metrics)
-- pandas (data processing)
-- numpy (numerical operations)
-- matplotlib, seaborn (visualization)
-- scipy (statistical tests)
-- tqdm (progress bars)
-- python-dotenv (environment variables)
-- TwitchDownloaderCLI (external tool for chat download)
-
-Install via:
-```bash
-pip install -r requirements.txt
-```
-
-## Configuration
-
-Create a `.env` file with Twitch API credentials:
-```
-TWITCH_CLIENT_ID=your_client_id
-TWITCH_CLIENT_SECRET=your_client_secret
-```
+- **ML**: scikit-learn (Random Forest)
+- **NLP**: VADER sentiment analysis
+- **Data**: pandas, numpy
+- **Twitch**: twitch-python, TwitchDownloaderCLI
 
 ## Limitations
 
-- Chat-only signals have precision ceiling (~60-70%)
-- Misses silent comedy and visual gags
-- Requires consistent chat activity
-- Best performance on high-energy, comedy-focused streams
-- Single-streamer models outperform general models
+- Performs best on comedy streamers with active chat
+- Requires 20-30+ VODs per streamer for good results
+- Struggles with low-activity streams or very high-view outliers
+- Multi-streamer models show degraded performance vs single-streamer
 
-## Development Notes
+## License
 
-- All file paths use absolute paths
-- Training data is preserved (expensive to re-download)
-- JSON chat logs auto-deleted after CSV conversion
-- Model package includes optimal threshold and feature names
-- Git ignores tools/, logs/, and environment files
+MIT

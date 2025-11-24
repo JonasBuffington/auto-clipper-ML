@@ -50,7 +50,7 @@ def plot_class_balance(df: pd.DataFrame, out_dir: Path):
     plt.tight_layout()
     plt.savefig(out_dir / '1_class_balance.png', dpi=100)
     plt.close()
-    print(f"✓ Class balance: {counts[1]} clips, {counts[0]} non-clips")
+    print(f"Class balance: {counts[1]} clips, {counts[0]} non-clips")
 
 
 def plot_feature_distributions(df: pd.DataFrame, out_dir: Path):
@@ -81,7 +81,7 @@ def plot_feature_distributions(df: pd.DataFrame, out_dir: Path):
     plt.tight_layout()
     plt.savefig(out_dir / '2_feature_distributions.png', dpi=100)
     plt.close()
-    print(f"✓ Feature distributions plotted")
+    print(f"Feature distributions plotted")
 
 
 def plot_feature_boxplots(df: pd.DataFrame, out_dir: Path):
@@ -110,7 +110,7 @@ def plot_feature_boxplots(df: pd.DataFrame, out_dir: Path):
     plt.tight_layout()
     plt.savefig(out_dir / '3_feature_boxplots.png', dpi=100)
     plt.close()
-    print(f"✓ Box plots created")
+    print(f"Box plots created")
 
 
 def plot_correlation_heatmap(df: pd.DataFrame, out_dir: Path):
@@ -129,7 +129,7 @@ def plot_correlation_heatmap(df: pd.DataFrame, out_dir: Path):
     plt.tight_layout()
     plt.savefig(out_dir / '4_correlation_heatmap.png', dpi=100)
     plt.close()
-    print(f"✓ Correlation heatmap (metadata excluded)")
+    print(f"Correlation heatmap (metadata excluded)")
 
 
 def perform_statistical_tests(df: pd.DataFrame, out_dir: Path):
@@ -169,7 +169,7 @@ def perform_statistical_tests(df: pd.DataFrame, out_dir: Path):
     
     # Save to CSV
     results_df.to_csv(out_dir / 'statistical_tests.csv', index=False)
-    print(f"✓ Statistical tests saved to statistical_tests.csv")
+    print(f"Statistical tests saved to statistical_tests.csv")
     
     # Print summary
     print("\n=== Statistical Significance Summary ===")
@@ -210,7 +210,7 @@ def generate_data_quality_report(df: pd.DataFrame, out_dir: Path):
     
     report_path = out_dir / 'data_quality_report.md'
     report_path.write_text('\n'.join(report_lines))
-    print(f"✓ Data quality report saved to data_quality_report.md")
+    print(f"Data quality report saved to data_quality_report.md")
 
 
 def main():

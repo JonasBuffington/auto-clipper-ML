@@ -52,6 +52,10 @@ Thumbs.db
 .env
 .env.local
 
+# Internal documentation
+AGENTS.md
+.gemini/
+
 # Jupyter
 .ipynb_checkpoints/
 *.ipynb

@@ -131,7 +131,7 @@ def train_model(streamer_filter=None):
             best_f1 = f1
             best_threshold = threshold
     
-    print(f"\n🎯 Best Threshold: {best_threshold:.1f} (F1={best_f1:.3f})")
+    print(f"\nBest Threshold: {best_threshold:.1f} (F1={best_f1:.3f})")
     print(f"\n--- Performance with Optimal Threshold ({best_threshold:.1f}) ---")
     y_pred_optimal = (y_pred_proba >= best_threshold).astype(int)
     print(classification_report(y_test, y_pred_optimal))
@@ -158,9 +158,9 @@ def train_model(streamer_filter=None):
     }
     
     joblib.dump(model_package, model_path)
-    print(f"\n✓ Model saved to {model_path}")
-    print(f"✓ Optimal threshold: {best_threshold}")
-    print(f"\n💡 Usage: predictions = (model.predict_proba(X)[:, 1] >= {best_threshold}).astype(int)")
+    print(f"\nModel saved to {model_path}")
+    print(f"Optimal threshold: {best_threshold}")
+    print(f"\nUsage: predictions = (model.predict_proba(X)[:, 1] >= {best_threshold}).astype(int)")
     
     return clf, best_threshold
 
