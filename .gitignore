@@ -41,6 +41,9 @@ training_data/features/*.csv
 training_data/visualizations/
 !training_data/.gitkeep
 
+# Predictions
+predictions/
+
 # Models
 models/*.pkl
 models/*.joblib
