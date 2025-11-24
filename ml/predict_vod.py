@@ -83,8 +83,7 @@ def predict_vod(vod_id: str, model_path: str, threshold: float = None, top_n: in
     """
     print(f"\nPredicting clip moments for VOD {vod_id}")
     
-    # 1. Load Model
-    print(f"\n📦 Loading model from {model_path}...")
+    print(f"\nLoading model from {model_path}...")
     model_pkg = joblib.load(model_path)
     clf = model_pkg['model']
     optimal_threshold = model_pkg.get('optimal_threshold', 0.5)
@@ -95,12 +94,12 @@ def predict_vod(vod_id: str, model_path: str, threshold: float = None, top_n: in
     
     print(f"   Using threshold: {threshold:.2f}")
     
-    # 2. Check if we already have chat data
+    # Check for existing chat data
     data_dir = Path("training_data")
     chat_file = data_dir / f"chat_{vod_id}.csv"
     
     if not chat_file.exists():
-        print(f"\n⬇️  Chat data not found. Downloading...")
+        print(f"\nChat data not found. Downloading...")
         downloader = TwitchDownloader("tools/TwitchDownloaderCLI.exe")
         if not downloader.verify_install():
             print("TwitchDownloaderCLI not found in tools/")
@@ -118,7 +117,6 @@ def predict_vod(vod_id: str, model_path: str, threshold: float = None, top_n: in
     else:
         print(f"Using existing chat data: {chat_file}")
     
-    # 3. Load Chat Data
     print(f"\nLoading chat data...")
     df_chat = pd.read_csv(chat_file)
     df_chat = df_chat.sort_values('offset_seconds')
@@ -127,8 +125,8 @@ def predict_vod(vod_id: str, model_path: str, threshold: float = None, top_n: in
     print(f"   VOD duration: {format_timestamp(int(max_offset))}")
     print(f"   Total messages: {len(df_chat):,}")
     
-    # 4. Extract Features for 30-second windows
-    print(f"\n🔬 Extracting features (30s windows, 10s step)...")
+    # Extract features for 30-second windows
+    print(f"\nExtracting features (30s windows, 10s step)...")
     extractor = FeatureExtractor()
     
     window_size = 30
@@ -174,7 +172,7 @@ def predict_vod(vod_id: str, model_path: str, threshold: float = None, top_n: in
                 'caps_ratio': feats['caps_ratio']
             })
     
-    # 5. Convert to DataFrame and deduplicate
+    # Convert to DataFrame and deduplicate
     predictions_df = pd.DataFrame(predictions)
     
     if len(predictions_df) == 0:
@@ -190,7 +188,7 @@ def predict_vod(vod_id: str, model_path: str, threshold: float = None, top_n: in
     # Get top N after deduplication
     predictions_df = predictions_df.sort_values('score', ascending=False).head(top_n)
     
-    # 6. Output Results
+    # Output results
     print(f"\nTop {len(predictions_df)} Predicted Clip Moments:")
     print("=" * 80)
     
@@ -201,7 +199,7 @@ def predict_vod(vod_id: str, model_path: str, threshold: float = None, top_n: in
               f"Emotes: {row['emote_ratio']:.1%} | CAPS: {row['caps_ratio']:.1%}")
         print(f"   {url}")
     
-    # 7. Save to CSV
+    # Save predictions to CSV
     output_dir = Path("predictions")
     output_dir.mkdir(exist_ok=True)
     output_file = output_dir / f"predictions_{vod_id}.csv"

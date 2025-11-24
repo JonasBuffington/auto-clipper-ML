@@ -41,7 +41,7 @@ cp .env.example .env
 ### Collect Training Data
 ```bash
 # Download chat and clips for specific VODs
-python data_collection/mine_vods.py <streamer_name> <vod_id> [vod_id2...]
+python data_collection/mine_vods.py <streamer_name>
 ```
 
 ### Train Model
