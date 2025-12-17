@@ -58,8 +58,8 @@ Thumbs.db
 .env.local
 
 # Internal documentation
-AGENTS.md
 .gemini/
+AGENTS.md
 
 # Jupyter
 .ipynb_checkpoints/

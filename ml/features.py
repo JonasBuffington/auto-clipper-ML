@@ -1,6 +1,6 @@
 """
-Feature Extraction Module
-Converts raw chat windows into numerical features for the ML model.
+Feature extraction from chat windows.
+Converts 30-second chat segments into numerical features for the ML model.
 """
 
 import pandas as pd
@@ -9,8 +9,8 @@ from typing import List, Dict, Any
 from collections import Counter
 import re
 
-# Simple emote regex (matches words that are likely emotes: 2+ caps, no lowercase)
-# In production, we'd use a real emote list from Twitch API
+# Simplified emote pattern: all caps, 2+ characters
+# In reality, you'd want the actual emote list from Twitch API
 EMOTE_REGEX = r'\b[A-Z][A-Z0-9]+\b'
 
 class FeatureExtractor:
@@ -18,9 +18,7 @@ class FeatureExtractor:
         pass
         
     def extract_features(self, window_df: pd.DataFrame) -> Dict[str, float]:
-        """
-        Extract features from a 30-second chat window
-        """
+        """Extract features from a 30-second chat window."""
         features = {}
         
         # 1. Temporal / Volume Features
@@ -46,7 +44,7 @@ class FeatureExtractor:
         
         # Filter out non-reaction messages (mentions, commands)
         def is_reaction_message(msg: str) -> bool:
-            """Check if message is a pure reaction (not a command or mention)."""
+            """Filter out commands and mentions - keep only reactions."""
             msg_stripped = msg.strip()
             if not msg_stripped:
                 return False

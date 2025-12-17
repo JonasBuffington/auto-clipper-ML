@@ -22,7 +22,20 @@ This project uses Random Forest classification to detect high-engagement moments
 
 ## Status
 
-This is an experimental project. The model produces subjectively funny moments when trained on sufficient streamer-specific data, though formal metrics remain low. Best used as a suggestion tool for human review rather than automated clipping.
+**This is an experimental project.** The core idea works - the model can learn patterns from chat behavior - but results are highly variable depending on the streamer and dataset quality.
+
+**What Works:**
+- Trained on 30+ VODs from a single comedy streamer (e.g., Squeex), the model occasionally surfaces genuinely funny moments
+- Best used as a suggestion tool: it narrows down hours of content to ~20-40 moments worth reviewing
+- Streamer-specific models outperform generalized multi-streamer models
+
+**What Doesn't:**
+- Formal metrics are low (precision ~9%, recall ~2% at optimal threshold)
+- The model struggles with context - a chat spike might be a raid, a jumpscare, or actual comedy
+- Results degrade significantly with fewer training VODs or low-activity streams
+- "Funny" is subjective; the model learns correlations, not comedy itself
+
+**Bottom Line:** Think of this as a learning experiment in applying ML to a fuzzy, subjective problem. It's not production-ready, but it demonstrates the approach and sometimes finds gems you'd have missed manually scanning hours of footage.
 
 The challenge: "Funny" is highly subjective and context-dependent. Chat spikes can indicate jumpscares, comedy bits, raids, or stream events - the model must learn to distinguish clip-worthy moments from noise.
 
@@ -89,6 +102,3 @@ auto-clipper-ML/
 - Struggles with low-activity streams or very high-view outliers
 - Multi-streamer models show degraded performance vs single-streamer
 
-## License
-
-MIT

@@ -1,6 +1,5 @@
 """
-Training Pipeline
-Trains a Random Forest classifier on the extracted features.
+Training pipeline for the clip detection model.
 """
 
 import pandas as pd
@@ -17,7 +16,7 @@ def train_model(streamer_filter=None):
     Train the clip detection model.
     
     Args:
-        streamer_filter: Optional streamer name to train on (e.g., 'squeex')
+        streamer_filter: Optionally train on specific streamer only (e.g., 'squeex')
     """
     # Load feature files
     feature_dir = Path("training_data/features")
